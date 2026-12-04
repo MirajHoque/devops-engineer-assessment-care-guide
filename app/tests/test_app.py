@@ -16,7 +16,7 @@ def test_root_returns_service_details() -> None:
     assert response.json() == {
         "message": "Hello from DevOps Task!",
         "status": "running",
-        "version": "0.1.0",
+        "version": "0.1.1",
     }
 
 

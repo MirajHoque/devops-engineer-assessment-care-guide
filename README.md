@@ -159,3 +159,73 @@ The security group restricts direct HTTP access to the configured source CIDR. W
 ### Cleanup
 
  Retain the Terraform state bucket until the infrastructure state is no longer needed; it is protected against accidental deletion. Empty the ECR repository’s images before destroying the repository because repository deletion is configured to fail when images remain.
+
+ ## Step 4: Kubernetes Deployment
+
+The application is deployed to a local Minikube cluster in the `devops-assessment` namespace. The manifests are in `k8s/`.
+
+### Deploy locally
+
+Prerequisites: Docker, Minikube, and `kubectl`.
+
+```bash
+minikube start --driver=docker
+minikube image load devops-assessment-service:0.1.0
+kubectl apply -f k8s/
+kubectl rollout status deployment/assessment-service -n devops-assessment
+kubectl get deployment,pods,service,hpa -n devops-assessment
+```
+
+The Deployment runs two replicas with a rolling update strategy, readiness and liveness probes, CPU/memory requests and limits, and a non-root security context with a read-only root filesystem. Configuration is supplied by a ConfigMap. A Kubernetes Secret is created locally for the demonstration; no Secret manifest or secret value is committed to the repository.
+
+The Service is internal (`ClusterIP`). Access the app locally using the documented port-forward alternative:
+
+```bash
+kubectl port-forward -n devops-assessment service/assessment-service 8081:8000
+```
+
+In another terminal:
+
+```bash
+curl -i http://127.0.0.1:8081/health
+curl -s http://127.0.0.1:8081/
+```
+
+Stop port-forwarding with `Ctrl+C`.
+
+### Horizontal Pod Autoscaler
+
+The HPA scales the Deployment between 2 and 5 replicas when average CPU utilization exceeds 70% of the requested CPU. Minikube's metrics-server addon provides the Metrics API:
+
+```bash
+minikube addons enable metrics-server
+kubectl top nodes
+kubectl get hpa -n devops-assessment
+```
+
+### Rolling update and rollback demonstration
+
+For the local demonstration, build and load the next image version, update the image in `k8s/deployment.yaml`, and apply it:
+
+```bash
+docker build --build-arg APP_VERSION=0.1.1 \
+  -t devops-assessment-service:0.1.1 ./app
+minikube image load devops-assessment-service:0.1.1
+kubectl apply -f k8s/deployment.yaml
+kubectl rollout status deployment/assessment-service -n devops-assessment
+```
+
+Verify the new version through the Service using the port-forward commands above. Roll back to the prior Deployment revision:
+
+```bash
+kubectl rollout undo deployment/assessment-service -n devops-assessment
+kubectl rollout status deployment/assessment-service -n devops-assessment
+curl -s http://127.0.0.1:8081/
+```
+
+The demonstration rolled forward to version `0.1.1`, then `kubectl rollout undo` restored version `0.1.0`; the health endpoint returned HTTP 200 after rollback.
+
+### Production considerations for EKS
+
+
+For production, I would run the app on Amazon EKS, expose it through an ingress/load balancer, store secrets in AWS Secrets Manager, and enable node autoscaling. I would use EKS IAM roles for service accounts so pods receive only the AWS permissions they need.

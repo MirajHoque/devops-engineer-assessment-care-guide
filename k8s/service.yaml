@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: assessment-service
+  namespace: devops-assessment
+  labels:
+    app.kubernetes.io/name: assessment-service
+    app.kubernetes.io/part-of: devops-assessment
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: assessment-service
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+      protocol: TCP
