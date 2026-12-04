@@ -27,3 +27,8 @@ output "public_subnet_id" {
   description = "ID of the application's public subnet."
   value       = aws_subnet.public.id
 }
+
+output "github_actions_role_arn" {
+  description = "IAM role ARN assumed by the GitHub Actions deployment workflow."
+  value       = aws_iam_role.github_actions.arn
+}

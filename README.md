@@ -71,26 +71,25 @@ Image: `devops-assessment-service:0.1.0`
 
 Docker Desktop reported **118 MB disk usage** and **28.5 MB content size** for this local image.
 
-## Step 2: CI/CD Pipeline
+### Image publishing and EC2 deployment
 
-The GitHub Actions workflow at `.github/workflows/ci.yml` runs for pull requests targeting `main` and pushes to `main`.
+On pushes to `main`, `.github/workflows/deploy.yml`:
 
-The current checks:
+- Authenticates to AWS through GitHub OIDC and the `staging` GitHub Environment; no long-lived AWS access keys are stored in GitHub.
+- Builds and pushes `linux/amd64` and `linux/arm64` images to ECR with GitHub Actions layer caching.
+- Tags images with the commit SHA and a unique SemVer prerelease tag, such as `0.1.0-build.42.1`. The unique tags work with the ECR repository’s immutable-tag setting.
+- Uses SSM to run `scripts/deploy_ec2.sh` on the staging instance. The script checks `/health` locally and restores the previous image if the new deployment fails.
 
-- Install the locked Python dependencies with `uv`.
-- Run Ruff lint and formatting checks.
-- Run pytest with coverage reporting and an 80% minimum coverage threshold.
-- Lint the Dockerfile with Hadolint.
-- Run ShellCheck on shell scripts when present.
-- Build the Docker image and scan it with Trivy. The workflow fails on CRITICAL vulnerabilities.
+Configure these **repository environment variables** in GitHub under **Settings → Environments → staging**:
 
-The workflow uses read-only repository permissions, disables persisted checkout credentials, applies a job timeout, and cancels superseded runs on non-main branches.
+| Variable | Value |
+| --- | --- |
+| `AWS_ROLE_ARN` | Terraform output `github_actions_role_arn` |
+| `AWS_REGION` | AWS region for the deployment |
+| `ECR_REPOSITORY` | Full ECR repository URL |
+| `EC2_INSTANCE_ID` | Terraform output `app_instance_id` |
 
-### Current scope and remaining work
-
-This workflow currently validates pull requests and builds/scans a local CI image. Publishing multi-architecture images to ECR and deploying them to EC2 with a health check and automatic rollback are not yet implemented. Those will be added after the registry and Terraform deployment target are ready.
-
-No AWS secrets are currently required by this validation workflow. The future deployment workflow will use GitHub OIDC and AWS IAM role assumption rather than long-lived AWS access keys; required repository/environment variables will be documented when that workflow is added.
+Restrict the `staging` environment to deployments from `main`.
 
 ## Step 3: Infrastructure as Code
 
