@@ -13,7 +13,7 @@ resource "aws_iam_role" "github_actions" {
       Condition = {
         StringEquals = {
           "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-          "token.actions.githubusercontent.com:sub" = "repo:MirajHoque/devops-engineer-assessment-care-guide:environment:staging"
+          "token.actions.githubusercontent.com:sub" = "repo:MirajHoque@51967822/devops-engineer-assessment-care-guide@1482530170:environment:staging"
         }
       }
     }]
