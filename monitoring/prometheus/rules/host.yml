@@ -1,0 +1,17 @@
+groups:
+  - name: host
+    rules:
+      - alert: HostMemoryUsageHigh
+        expr: |
+          100 * (
+            1 -
+            node_memory_MemAvailable_bytes{job="node-exporter"}
+            /
+            node_memory_MemTotal_bytes{job="node-exporter"}
+          ) > 90
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Host memory usage is above 90%
+          description: The monitored host has had less than 10% available memory for 5 minutes.

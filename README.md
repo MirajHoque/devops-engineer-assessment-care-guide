@@ -229,3 +229,38 @@ The demonstration rolled forward to version `0.1.1`, then `kubectl rollout undo`
 
 
 For production, I would run the app on Amazon EKS, expose it through an ingress/load balancer, store secrets in AWS Secrets Manager, and enable node autoscaling. I would use EKS IAM roles for service accounts so pods receive only the AWS permissions they need.
+## Step 5: Monitoring and Observability
+
+The local monitoring stack uses Prometheus, Grafana, Loki, Grafana Alloy, Node Exporter, and cAdvisor. Grafana is available at `http://localhost:3000`; only Grafana is published to the host. Prometheus retains metrics for 15 days, and Loki retains logs for 7 days.
+
+Provisioned dashboards are stored in `monitoring/grafana/dashboards/`:
+
+### Application Overview
+
+![Application Overview dashboard](docs/screenshots/application-overview.png)
+
+### Host Overview
+
+![Host Overview dashboard](docs/screenshots/host-overview.png)
+
+Node Exporter reports metrics for Docker Desktop's Linux VM, not the native Windows host.
+
+### Container Overview
+
+![Container Overview dashboard](docs/screenshots/container-overview.png)
+
+### Investigating an HTTP error spike
+
+1. Generate a small number of test 404 responses:
+
+   ```bash
+   for i in {1..20}; do
+     curl -s -o /dev/null http://localhost:8080/not-found
+   done
+   ```
+
+2. In Grafana, open **Application Overview** and inspect the request-rate and HTTP-error panels over the same time range.
+
+3. In **Explore**, select Loki and query `{job="docker"}`. Find the assessment app’s container logs around the test time and inspect the corresponding request entries.
+
+4. Compare the observed error rate with the `AssessmentAppErrorRateHigh` alert rule in `monitoring/prometheus/rules/assessment-app.yml`. The alert fires when the error rate exceeds 5% for 5 minutes.

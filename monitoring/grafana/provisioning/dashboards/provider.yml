@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: Assessment dashboards
+    orgId: 1
+    folder: Assessment
+    type: file
+    disableDeletion: true
+    editable: false
+    options:
+      path: /var/lib/grafana/dashboards
