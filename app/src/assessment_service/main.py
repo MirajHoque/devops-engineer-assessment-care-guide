@@ -1,5 +1,7 @@
 import logging
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import Response
@@ -9,12 +11,10 @@ from assessment_service.config import get_settings
 from assessment_service.logging_config import configure_logging
 from assessment_service.metrics import ERROR_COUNT, REQUEST_COUNT, REQUEST_LATENCY
 
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
-
 settings = get_settings()
 configure_logging(settings.log_level)
 logger = logging.getLogger(__name__)
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -23,6 +23,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
     finally:
         logger.info("service_stopping", extra={"environment": settings.environment})
+
 
 app = FastAPI(
     title="DevOps Assessment - small web service",
