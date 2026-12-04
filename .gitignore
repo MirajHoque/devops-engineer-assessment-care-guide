@@ -18,3 +18,14 @@ dist/
 
 # vscode settings
 .vscode/
+
+# Terroaform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+/terraform/bootstrap/terraform.tfvars
+/terraform/bootstrap/terraform.tfvars
+/terraform/staging.tfvars
+/terraform/production.tfvars
