@@ -10,6 +10,7 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project
 
 FROM python:3.12.12-alpine3.22 AS runtime
+RUN apk upgrade --no-cache
 
 ARG APP_VERSION=0.1.0
 
