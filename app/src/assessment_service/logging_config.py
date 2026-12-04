@@ -1,13 +1,13 @@
 import json
 import logging
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         entry = {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "level": record.levelname,
             "logger": record.name,
             "message": record.getMessage(),
@@ -31,8 +31,8 @@ class JsonFormatter(logging.Formatter):
 
 
 def configure_logging(level: str) -> None:
-    numeric_level = logging.getLevelName(level.upper())
-    if not isinstance(numeric_level, int):
+    numeric_level = logging.getLevelNamesMapping().get(level.upper())
+    if numeric_level is None:
         raise ValueError(f"Invalid log level: {level}")
 
     handler = logging.StreamHandler(sys.stdout)

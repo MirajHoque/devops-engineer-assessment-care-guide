@@ -1,0 +1,124 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  app-checks:
+    name: Lint and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: app/uv.lock
+
+      - name: Install Python
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        working-directory: app
+        run: uv sync --locked
+
+      - name: Lint
+        working-directory: app
+        run: uv run ruff check src tests
+
+      - name: Check formatting
+        working-directory: app
+        run: uv run ruff format --check src tests
+
+      - name: Test with coverage
+        working-directory: app
+        run: uv run pytest --cov=assessment_service --cov-report=term-missing --cov-fail-under=80
+
+  dockerfile-and-shell-lint:
+    name: Lint Dockerfile and shell scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Lint Dockerfile
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: app/Dockerfile
+
+      - name: Install ShellCheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes shellcheck
+
+      - name: Lint shell scripts
+        shell: bash
+        run: |
+          mapfile -t scripts < <(
+            find . -type f -name '*.sh' \
+              -not -path './.git/*' \
+              -not -path '*/.venv/*'
+          )
+
+          if ((${#scripts[@]} == 0)); then
+            echo "No shell scripts found; ShellCheck will run when scripts are added."
+          else
+            shellcheck "${scripts[@]}"
+          fi
+
+  build-and-scan:
+    name: Build and scan image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./app
+          push: false
+          load: true
+          tags: devops-assessment-service:ci
+          build-args: |
+            APP_VERSION=ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Scan image for critical vulnerabilities
+        uses: aquasecurity/trivy-action@0.36.0
+        with:
+          image-ref: devops-assessment-service:ci
+          format: table
+          exit-code: "1"
+          ignore-unfixed: false
+          vuln-type: os,library
+          severity: CRITICAL
+          scanners: vuln
