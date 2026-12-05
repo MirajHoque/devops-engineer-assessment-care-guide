@@ -264,3 +264,9 @@ Node Exporter reports metrics for Docker Desktop's Linux VM, not the native Wind
 3. In **Explore**, select Loki and query `{job="docker"}`. Find the assessment app’s container logs around the test time and inspect the corresponding request entries.
 
 4. Compare the observed error rate with the `AssessmentAppErrorRateHigh` alert rule in `monitoring/prometheus/rules/assessment-app.yml`. The alert fires when the error rate exceeds 5% for 5 minutes.
+
+## Step 6: Linux System Health Script
+
+Warning defaults are disk 80%, CPU 90%, and memory 85%; warning thresholds can be changed with `--disk`, `--cpu`, and `--mem`. Fixed critical thresholds are disk 95%, CPU 98%, and memory 95%. Exit codes are `0` for healthy, `1` for warning, and `2` for critical or collection/logging errors. Logs rotate at 1 MiB to a `.1` backup.
+
+The example `scripts/system-health.cron.example` runs the script every five minutes.
