@@ -1,3 +1,10 @@
 provider "aws" {
-  region = "ap-southeast-1"
+  region = var.aws_region
+
+  default_tags {
+    tags = {
+      Project   = var.project
+      ManagedBy = "terraform"
+    }
+  }
 }

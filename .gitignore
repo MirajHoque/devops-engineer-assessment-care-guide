@@ -2,7 +2,11 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
 .coverage
+coverage.xml
+htmlcov/
 
 # Virtual environments
 .venv/
@@ -16,16 +20,31 @@ __pycache__/
 build/
 dist/
 
-# vscode settings
+# Editor and OS files
 .vscode/
+.idea/
+.DS_Store
+Thumbs.db
 
-# Terroaform
+# Terraform
 **/.terraform/
 *.tfstate
 *.tfstate.*
+*-state-backup.json
+*.tfplan
+*-plan.txt
 crash.log
 crash.*.log
-/terraform/bootstrap/terraform.tfvars
-/terraform/bootstrap/terraform.tfvars
-/terraform/staging.tfvars
-/terraform/production.tfvars
+
+# Local overrides and CLI config (CLI config can hold tokens)
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+# Real variable values stay local; commit *.tfvars.example instead
+*.tfvars
+*.tfvars.json
+!*.tfvars.example

@@ -1,0 +1,14 @@
+# Copy to terraform.tfvars and adjust: cp terraform.tfvars.example terraform.tfvars
+aws_region            = "ap-southeast-1"
+project               = "care-guide"
+environment           = "prod"
+vpc_cidr              = "10.1.0.0/16"
+public_subnet_cidr    = "10.1.1.0/24"
+availability_zone     = "ap-southeast-1a"
+host_port             = 8080
+allowed_ingress_cidrs = ["0.0.0.0/0"]
+log_retention_days    = 30
+instance_type         = "t3.micro"
+image_tag             = "v1"
+container_port        = 8000
+
