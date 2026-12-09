@@ -137,76 +137,127 @@ Configure these **repository environment variables** in GitHub under **Settings 
 
 | Variable | Value |
 | --- | --- |
-| `AWS_ROLE_ARN` | Terraform output `github_actions_role_arn` |
+| `AWS_ROLE_ARN` | ARN of the manually created GitHub OIDC deploy role |
 | `AWS_REGION` | AWS region for the deployment |
 | `ECR_REPOSITORY` | Full ECR repository URL |
-| `EC2_INSTANCE_ID` | Terraform output `app_instance_id` |
+| `EC2_INSTANCE_ID` | Terraform output `instance_id` |
 
 Restrict the `staging` environment to deployments from `main`.
 
 ## Step 3: Infrastructure as Code
 
-Terraform provisions the staging deployment target in AWS. The infrastructure uses a dedicated VPC with a public subnet, an Internet Gateway, an ECR repository, and an EC2 instance running the application container.
+Terraform provisions the deployment target in AWS: a dedicated VPC with a public subnet and Internet Gateway, an ECR repository, a CloudWatch log group, an IAM instance profile, and an EC2 instance that runs the application container.
+
+### Structure
+
+```text
+terraform/
+├── bootstrap/            # S3 state bucket (applied once, local state)
+├── modules/
+│   ├── networking/       # VPC, public subnet, IGW, route table, locked default SG
+│   ├── security/         # App security group
+│   ├── ecr/              # Image repository and lifecycle policy
+│   ├── iam/              # EC2 role and instance profile
+│   ├── logging/          # CloudWatch log group with retention
+│   └── ec2/              # Instance and user data
+└── environments/
+    ├── staging/          # Staging stack: backend, tfvars, module wiring
+    └── production/       # Same modules, production values
+```
 
 ### Architecture and security
 
-- **Terraform state:** Stored in a private S3 bucket with server-side encryption, versioning, TLS-only access, and S3-native state locking (`use_lockfile`).
-- **Network:** The application runs in a dedicated VPC. The security group allows inbound application traffic on port `8000` only from an explicitly configured IPv4 CIDR (for example, `YOUR_PUBLIC_IP/32`). SSH (port `22`) is not open.
+- **Terraform state:** Stored in a private S3 bucket with server-side encryption, versioning, blocked public access, TLS-only access, and S3-native state locking (`use_lockfile`). Each environment has its own state key.
+- **Network:** The application runs in a dedicated VPC. The security group allows inbound traffic only on the application host port (`8080`) from `allowed_ingress_cidrs`, and outbound traffic only on HTTPS (`443`). SSH (port `22`) is not open. The VPC's default security group has no rules.
 - **Instance access:** Use AWS Systems Manager Session Manager (SSM) to manage the EC2 instance.
-- **IAM:** The EC2 instance profile grants ECR image-pull permissions scoped to the application repository, CloudWatch Logs write access scoped to the application log group, and the managed SSM core policy.
-- **Logging:** Container stdout and stderr are sent to CloudWatch Logs. The log group has a configured retention period.
-- **Image:** The instance runs an immutable, commit-SHA-tagged image from ECR. The ECR repository scans images on push and has a lifecycle policy for older SHA-tagged images.
+- **IAM:** The EC2 instance profile grants ECR image-pull permissions scoped to the environment's repository, CloudWatch Logs write access scoped to the environment's log group, and the managed SSM core policy. No static access keys are used.
+- **Bootstrap:** User data installs Docker, logs in to ECR with the instance role, pulls the image (retrying while it is not yet available), and runs the container with `-p 8080:8000`.
+- **Logging:** The Docker `awslogs` driver sends container stdout and stderr to `/<project>/<environment>/app` in CloudWatch Logs. Retention is 7 days in staging and 30 days in production.
+- **Image:** The ECR repository uses immutable tags, scans images on push, and keeps only the last 10 images.
+- **Host:** The root volume is encrypted, and the instance requires IMDSv2.
+
+The GitHub Actions OIDC provider and deploy role are created manually in IAM, outside Terraform.
 
 ### Environments
 
-The same Terraform module and root configuration support staging and production. Environment-specific `.tfvars` and backend configuration files keep settings and state separate:
+Staging and production use the same modules. Only the values differ:
 
-- `terraform/staging.tfvars.example`
-- `terraform/production.tfvars.example`
-- `terraform/backend-staging.hcl`
-- `terraform/backend-production.hcl`
+| Setting | Staging | Production |
+| --- | --- | --- |
+| `environment` | `staging` | `prod` |
+| State key | `staging/terraform.tfstate` | `prod/terraform.tfstate` |
+| VPC / subnet CIDR | `10.0.0.0/16` / `10.0.1.0/24` | `10.1.0.0/16` / `10.1.1.0/24` |
+| Log retention | 7 days | 30 days |
 
+Each directory has a `terraform.tfvars.example`. Copy it to `terraform.tfvars` and adjust it; real `terraform.tfvars` files are not committed.
 
 ### Provisioning
 
-Authenticate to AWS using the AWS CLI or your organization’s approved identity method. For a first-time staging setup:
+Authenticate to AWS using the AWS CLI or your organization's approved identity method. Run commands from the repository root.
 
-1. Configure and apply `terraform/bootstrap/` to create the remote-state bucket.
-2. Initialize the main Terraform root with the staging backend configuration.
-3. Apply the network and ECR resources with `deploy_instance = false`.
-4. Build and push an immutable image to ECR.
-5. Set `image_uri` to that pushed image and `deploy_instance = true`.
-6. Review the Terraform plan, then apply to create the EC2 instance.
+1. Create the state bucket:
 
-Example commands (run from the repository root):
+   ```bash
+   cp terraform/bootstrap/terraform.tfvars.example terraform/bootstrap/terraform.tfvars
+   # set a globally unique state_bucket_name
+   terraform -chdir=terraform/bootstrap init
+   terraform -chdir=terraform/bootstrap apply
+   ```
 
-```bash
-terraform -chdir=terraform/bootstrap init
-terraform -chdir=terraform/bootstrap plan
-terraform -chdir=terraform/bootstrap apply
+2. Set that bucket name in `terraform/environments/staging/backend.tf`, then initialize and check the environment:
 
-terraform -chdir=terraform init -backend-config=backend-staging.hcl
-terraform -chdir=terraform fmt -recursive
-terraform -chdir=terraform validate
-terraform -chdir=terraform plan -var-file=staging.tfvars
-```
+   ```bash
+   cp terraform/environments/staging/terraform.tfvars.example terraform/environments/staging/terraform.tfvars
+   terraform -chdir=terraform/environments/staging init
+   terraform -chdir=terraform/environments/staging fmt -recursive
+   terraform -chdir=terraform/environments/staging validate
+   ```
 
-Review every plan before applying. The EC2 instance must not be created until its referenced image is available in ECR.
+3. Create the ECR repository first, then push the image tag set in `image_tag`:
+
+   ```bash
+   terraform -chdir=terraform/environments/staging apply -target=module.ecr
+   REPO=$(terraform -chdir=terraform/environments/staging output -raw ecr_repository_url)
+   aws ecr get-login-password --region ap-southeast-1 | docker login --username AWS --password-stdin "${REPO%%/*}"
+   docker build --platform linux/amd64 -t "$REPO:v1" ./app
+   docker push "$REPO:v1"
+   ```
+
+4. Review the plan, then apply the rest of the stack:
+
+   ```bash
+   terraform -chdir=terraform/environments/staging plan -out staging.tfplan
+   terraform -chdir=terraform/environments/staging apply staging.tfplan
+   ```
+
+5. Wait about two minutes for user data to finish, then check the app:
+
+   ```bash
+   curl http://$(terraform -chdir=terraform/environments/staging output -raw public_ip):8080/health
+   ```
+
+Production follows the same steps in `terraform/environments/production`.
 
 ### Verification
 
-The staging deployment was verified by:
+Staging was applied and verified by:
 
-- Confirming the instance registered as **Online** in Systems Manager.
-- Using SSM to confirm the application container was running and healthy.
-- Requesting `/health` locally on the instance and receiving HTTP 200.
-- Confirming application JSON logs and server access logs arrived in the configured CloudWatch log group.
-- Running Terraform plan again and confirming **No changes**.
+- Requesting `http://<public-ip>:8080/health` from outside AWS and receiving `{"status":"healthy"}`.
+- Confirming application JSON logs and access logs arrived in the `/care-guide/staging/app` log group.
+- Running `terraform plan` again and confirming **No changes**.
 
+Production was planned but not applied: `terraform plan` shows 17 resources to add, 0 to change, 0 to destroy.
 
 ### Cleanup
 
- Retain the Terraform state bucket until the infrastructure state is no longer needed; it is protected against accidental deletion. Empty the ECR repository’s images before destroying the repository because repository deletion is configured to fail when images remain.
+Destroy the environment, then the state bucket:
+
+```bash
+terraform -chdir=terraform/environments/staging destroy
+terraform -chdir=terraform/bootstrap destroy
+```
+
+The ECR repository is set to `force_delete` and the state bucket to `force_destroy` so that the assessment can be torn down completely. Remove both settings for a real production setup.
 
  ## Step 4: Kubernetes Deployment
 
