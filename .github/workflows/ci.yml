@@ -48,7 +48,30 @@ jobs:
 
       - name: Test with coverage
         working-directory: app
-        run: uv run pytest --cov=assessment_service --cov-report=term-missing --cov-fail-under=80
+        run: >-
+          uv run pytest
+          --cov=assessment_service
+          --cov-report=term-missing
+          --cov-report=xml:coverage.xml
+          --cov-report=html:htmlcov
+          --cov-fail-under=80
+
+      - name: Publish coverage summary
+        if: always()
+        working-directory: app
+        run: |
+          echo "## Test coverage" >> "$GITHUB_STEP_SUMMARY"
+          uv run coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: |
+            app/coverage.xml
+            app/htmlcov/
+          retention-days: 14
 
   dockerfile-and-shell-lint:
     name: Lint Dockerfile and shell scripts
@@ -80,11 +103,24 @@ jobs:
               -not -path '*/.venv/*'
           )
 
-          if ((${#scripts[@]} == 0)); then
-            echo "No shell scripts found; ShellCheck will run when scripts are added."
-          else
+          if ((${#scripts[@]} > 0)); then
             shellcheck "${scripts[@]}"
+          else
+            echo "No .sh scripts found."
           fi
+
+      - name: Lint Terraform shell templates
+        shell: bash
+        run: |
+          mapfile -t templates < <(find terraform -type f -name '*.sh.tftpl')
+
+          for tpl in "${templates[@]}"; do
+            rendered="$RUNNER_TEMP/$(basename "$tpl" .tftpl)"
+            # Swap Terraform placeholders like ${region} for a dummy value
+            sed -E 's/\$\{[a-z_]+\}/placeholder/g' "$tpl" > "$rendered"
+            echo "ShellCheck: $tpl"
+            shellcheck --shell=bash "$rendered"
+          done
 
   build-and-scan:
     name: Build and scan image
