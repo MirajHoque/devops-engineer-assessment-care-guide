@@ -137,12 +137,22 @@ Configure these **repository environment variables** in GitHub under **Settings 
 
 | Variable | Value |
 | --- | --- |
-| `AWS_ROLE_ARN` | ARN of the manually created GitHub OIDC deploy role |
+| `AWS_ROLE_ARN` | ARN of the `care-guide-github-actions-staging` role (see below) |
 | `AWS_REGION` | AWS region for the deployment |
-| `ECR_REPOSITORY` | Full ECR repository URL |
+| `ECR_REPOSITORY` | Full ECR repository URL (Terraform output `ecr_repository_url`) |
 | `EC2_INSTANCE_ID` | Terraform output `instance_id` |
 
-Restrict the `staging` environment to deployments from `main`.
+Restrict the `staging` environment to deployments from `main`. No GitHub secrets are required: AWS access uses short-lived OIDC credentials, and nothing else is sensitive.
+
+The GitHub OIDC provider and deploy role are created manually in IAM, outside Terraform, so they survive `terraform destroy`:
+
+- **OIDC provider:** `token.actions.githubusercontent.com`, audience `sts.amazonaws.com` (one per AWS account).
+- **Role `care-guide-github-actions-staging`:** its trust policy only allows this repository's `staging` GitHub Environment. Its inline policy grants:
+  - `ecr:GetAuthorizationToken`, plus image push actions on the `care-guide-staging` repository;
+  - `ssm:SendCommand` with the `AWS-RunShellScript` document, on instances tagged `Project=care-guide` and `Environment=staging`;
+  - `ssm:GetCommandInvocation`, to read the deploy result.
+
+The deploy step uses the container name `care-guide-staging`, host port `8000` and log group `/care-guide/staging/app`. These must match Terraform's `${project}-${environment}` naming and `host_port`.
 
 ## Step 3: Infrastructure as Code
 

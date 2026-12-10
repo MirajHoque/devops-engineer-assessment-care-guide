@@ -24,5 +24,5 @@ docker run -d \
   --log-driver=awslogs \
   --log-opt awslogs-region=${region} \
   --log-opt awslogs-group=${log_group_name} \
-  --log-opt awslogs-stream=${container_name}-$(hostname) \
+  --log-opt "awslogs-stream=${container_name}-$(hostname)" \
   ${image_uri}
