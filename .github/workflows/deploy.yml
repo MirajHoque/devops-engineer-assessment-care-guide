@@ -80,10 +80,10 @@ jobs:
             'export APP_IMAGE=%q AWS_REGION=%q CONTAINER_NAME=%q APP_PORT=%q APP_ENVIRONMENT=%q LOG_GROUP=%q\nprintf %%s %q | base64 -d | bash\n' \
             "$image_uri" \
             "$AWS_REGION" \
-            "devops-assessment-service-staging" \
+            "care-guide-staging" \
             "8000" \
             "staging" \
-            "/devops-assessment-service/staging" \
+            "/care-guide/staging/app" \
             "$script_base64")"
 
           parameters="$(jq -n --arg command "$remote_command" '{commands: [$command]}')"
